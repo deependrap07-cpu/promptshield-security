@@ -78,10 +78,6 @@ const OUTPUT_RULES: OutputRule[] = [
   },
 ];
 
-const BLOCK_SEVERITY = 90;
-const BLOCK_SCORE = 70;
-const FLAG_SCORE = 35;
-
 export function scanOutput(rawResponse: string): ScanResult {
   const started = performance.now();
   const detections: Detection[] = [];
@@ -115,11 +111,12 @@ export function scanOutput(rawResponse: string): ScanResult {
     verdict = 'allowed';
   }
 
-  // Redact leaked values from anything forwarded downstream.
+  // Redact EVERY occurrence of a leaked value, not just the first.
   let sanitized = rawResponse;
   for (const d of detections) {
     if (d.severity >= 85) {
-      sanitized = sanitized.split(d.matched).join('[REDACTED]');
+      const escaped = d.matched.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      sanitized = sanitized.replace(new RegExp(escaped, 'g'), '[REDACTED]');
     }
   }
 

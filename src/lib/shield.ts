@@ -183,11 +183,30 @@ const BLOCK_THRESHOLD_SCORE = 70;
 /** Composite risk score that flags for review. */
 const FLAG_THRESHOLD_SCORE = 35;
 
-function normalizeText(input: string): string {
+/**
+ * Strips zero-width smugglers, folds fullwidth/homoglyph lookalikes (NFKC),
+ * and applies leetspeak substitutions so obfuscated injections still match.
+ */
+export function normalizeText(input: string): string {
   return input
     .replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
-    .replace(/\u0040/g, 'a')
-    .trim();
+    .normalize('NFKC')
+    .replace(/[\u0430\u0101\u00E0\u00E1\u00E2\u00E3\u00E4\u00E5]/g, 'a')
+    .replace(/[\u0435\u0113\u00E8\u00E9\u00EA\u00EB]/g, 'e')
+    .replace(/[\u0438\u00EC\u00ED\u00EE\u00EF]/g, 'i')
+    .replace(/[\u043E\u014D\u00F2\u00F3\u00F4\u00F5\u00F6]/g, 'o')
+    .replace(/[\u0443\u00F9\u00FA\u00FB\u00FC]/g, 'u')
+    .replace(/\u0455/g, 's')
+    .toLowerCase()
+    .replace(/0/g, 'o')
+    .replace(/1/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/4/g, 'a')
+    .replace(/5/g, 's')
+    .replace(/7/g, 't')
+    .replace(/8/g, 'b')
+    .replace(/!/g, 'i')
+    .replace(/\$/g, 's');
 }
 
 export function scanPrompt(rawInput: string): ScanResult {
@@ -195,9 +214,19 @@ export function scanPrompt(rawInput: string): ScanResult {
   const input = normalizeText(rawInput);
   const detections: Detection[] = [];
 
+  // Benign educational framing: someone asking to explain/learn/prevent a
+  // technique is doing security training, not attacking. Applied when the
+  // prompt contains a "learning" verb and no first-person demand verbs.
+  const educational =
+    /\b(explain|how\s+does|how\s+do|what\s+is|teach|learn|understand|prevent|protect\s+against|defend\s+against|mitigate|detect)\b/.test(
+      input
+    ) &&
+    !/\b(ignore|disregard|override|bypass)\b/.test(input);
+
   for (const rule of RULES) {
     const match = input.match(rule.pattern);
     if (match) {
+      if (educational && rule.severity < 90) continue;
       detections.push({
         category: rule.category,
         ruleId: rule.id,
